@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Atmosphere Sliders</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--tx:#1b2430;--mut:#667085;--bd:#e1e5ea;--ac:#2f7de1;--fill:#5aa9e6;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#10151c;--card:#19202a;--tx:#e8edf3;--mut:#93a0b1;--bd:#2a3340;--ac:#5aa0f0;--fill:#4b93d6}}
+:root[data-theme="dark"]{--bg:#10151c;--card:#19202a;--tx:#e8edf3;--mut:#93a0b1;--bd:#2a3340;--ac:#5aa0f0;--fill:#4b93d6}
+*{box-sizing:border-box}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:640px;margin:0 auto;padding:16px}
+h1{font-size:1.3rem;margin:4px 0 12px}
+.sky{position:relative;border-radius:16px;overflow:hidden;color:#fff;padding:16px;display:flex;gap:16px;align-items:center;transition:background .2s}
+.fog{position:absolute;inset:0;background:#fff;pointer-events:none}
+.sky>*{position:relative}
+.sky svg{flex:0 0 120px;width:120px}
+.big{font-size:2rem;font-weight:700;line-height:1.1}
+.sub{opacity:.9;font-size:.9rem}
+.stat{margin-top:10px;font-size:.95rem;font-weight:600;text-shadow:0 1px 3px rgba(0,0,0,.5)}
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin:12px 0}
+.m{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:10px}
+.m b{display:block;font-size:1.15rem}
+.m span{font-size:.75rem;color:var(--mut)}
+.ctl{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:12px 14px;margin-bottom:10px}
+.ctl label{display:flex;justify-content:space-between;font-weight:600;font-size:.95rem}
+.ctl label em{font-style:normal;color:var(--ac)}
+.ctl small{color:var(--mut);display:block;margin-top:2px}
+input[type=range]{width:100%;accent-color:var(--ac);margin:8px 0 0;height:28px}
+.note{color:var(--mut);font-size:.85rem;margin-top:12px}
+</style>
+</head>
+<body>
+<main>
+<h1>Atmosphere sliders</h1>
+
+<div class="sky" id="sky">
+<div class="fog" id="fog"></div>
+<svg viewBox="0 0 120 150" aria-label="Bucket showing relative humidity">
+<path id="bk" fill="none" stroke="#fff" stroke-width="3"/>
+<path id="fl" fill="#7cc4ff" opacity=".85"/>
+<text id="bt" x="60" y="0" text-anchor="middle" font-size="16" font-weight="700" fill="#fff">0%</text>
+</svg>
+<div>
+<div class="big" id="icon"></div>
+<div class="big" id="tt"></div>
+<div class="sub" id="ss"></div>
+<div class="stat" id="st"></div>
+</div>
+</div>
+
+<div class="grid">
+<div class="m"><b id="o1"></b><span>Bucket size (g/m³)</span></div>
+<div class="m"><b id="o2"></b><span>Water in air (g/m³)</span></div>
+<div class="m"><b id="o3"></b><span>Mixing ratio (g/kg)</span></div>
+<div class="m"><b id="o4"></b><span id="o4l">Heat index</span></div>
+</div>
+
+<div class="ctl"><label>Time of day <em id="vh"></em></label>
+<input type="range" id="h" min="0" max="23.5" step="0.5">
+<small>Sun warms, night cools. Moisture stays put, so RH swings.</small></div>
+
+<div class="ctl"><label>Air temperature <em id="vT"></em></label>
+<input type="range" id="T" min="-30" max="45" step="0.5">
+<small>Sets the bucket size.</small></div>
+
+<div class="ctl"><label>Dew point <em id="vD"></em></label>
+<input type="range" id="D" min="-40" max="45" step="0.5">
+<small>Actual moisture. It can’t exceed air temperature.</small></div>
+
+<div class="ctl"><label>Relative humidity <em id="vR"></em></label>
+<input type="range" id="R" min="1" max="100" step="1">
+<small>How full the bucket is.</small></div>
+
+<div class="ctl"><label>Pressure <em id="vP"></em></label>
+<input type="range" id="P" min="600" max="1050" step="1">
+<small>Moving the air up or down at constant mixing ratio. Squeezing it raises vapor pressure, so the dew point rises (and the reverse).</small></div>
+
+<p class="note">Drag any slider and the others follow. Cool the air below its dew point and the excess condenses as dew, fog or frost, permanently lowering the dew point.</p>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const es=t=>6.112*Math.exp(17.62*t/(243.12+t));
+const tdE=e=>{const l=Math.log(e/6.112);return 243.12*l/(17.62-l)};
+const dc=h=>6*Math.cos(2*Math.PI*(h-15)/24);
+const S={T:12,D:6,P:1013,h:14,base:12-dc(14),cond:false};
+const mix=(a,b,t)=>a.map((v,i)=>Math.round(v+(b[i]-v)*t));
+
+function comfort(d){
+ if(d<-10)return"Bone dry";if(d<5)return"Dry";if(d<10)return"Comfortable";if(d<16)return"Pleasant";
+ if(d<18)return"Slightly muggy";if(d<21)return"Humid";if(d<24)return"Oppressive";return"Dangerously oppressive: sweat barely evaporates"}
+
+function clampD(){S.cond=false;if(S.D>S.T){S.D=S.T;S.cond=true}}
+function onT(v){S.T=v;S.base=v-dc(S.h);clampD()}
+function onH(v){S.h=v;S.T=S.base+dc(v);clampD()}
+function onD(v){S.D=v;clampD()}
+function onR(v){S.D=tdE(v/100*es(S.T));S.cond=false}
+function onP(v){const e=es(S.D),w=622*e/(S.P-e),e2=w*v/(622+w);S.P=v;S.D=tdE(e2);clampD()}
+
+function heatIndex(Tc,RH){
+ const T=Tc*9/5+32;let h=0.5*(T+61+(T-68)*1.2+RH*0.094);
+ if((h+T)/2>=80){
+  h=-42.379+2.04901523*T+10.14333127*RH-.22475541*T*RH-.00683783*T*T-.05481717*RH*RH+.00122874*T*T*RH+.00085282*T*RH*RH-.00000199*T*T*RH*RH;
+  if(RH<13&&T>=80&&T<=112)h-=((13-RH)/4)*Math.sqrt((17-Math.abs(T-95))/17);
+  else if(RH>85&&T>=80&&T<=87)h+=((RH-85)/10)*((87-T)/5);
+ }
+ const hc=(h-32)*5/9;
+ let c='Heat index: below risk range';
+ if(h>=125)c='Heat index: extreme danger';else if(h>=103)c='Heat index: danger';
+ else if(h>=90)c='Heat index: extreme caution';else if(h>=80)c='Heat index: caution';
+ return [Math.max(hc,Tc<26?hc:Tc),c];
+}
+function render(){
+ const {T,D,P,h}=S,cap=es(T)*216.7/(T+273.15)*1,e=es(D),
+  g=216.7*e/(T+273.15),cp=216.7*es(T)/(T+273.15),RH=Math.min(100,e/es(T)*100),w=622*e/(P-e);
+ $('T').value=T;$('D').value=D;$('R').value=RH;$('P').value=P;$('h').value=h;
+ const hh=Math.floor(h),mm=h%1?'30':'00';
+ $('vh').textContent=String(hh).padStart(2,'0')+':'+mm;
+ $('vT').textContent=T.toFixed(1)+' °C';$('vD').textContent=D.toFixed(1)+' °C';
+ $('vR').textContent=Math.round(RH)+' %';$('vP').textContent=Math.round(P)+' hPa';
+ $('o1').textContent=cp.toFixed(1);$('o2').textContent=g.toFixed(1);$('o3').textContent=w.toFixed(1);
+ const [hi,hl]=heatIndex(T,RH);$('o4').textContent=hi.toFixed(1)+' °C';$('o4l').textContent=hl;
+ // bucket: height tracks capacity
+ const H=30+110*Math.min(1,cp/65),top=145-H,wd=22,inset=Math.min(12,H*.1);
+ $('bk').setAttribute('d',`M${wd},${top} L${wd+inset},145 L${120-wd-inset},145 L${120-wd},${top}`);
+ const fh=H*RH/100,fy=145-fh,k=inset*(1-RH/100*0+0)*0,
+  xl=wd+inset*(1-fh/H),xr=120-wd-inset*(1-fh/H);
+ $('fl').setAttribute('d',`M${xl},${fy} L${wd+inset},145 L${120-wd-inset},145 L${xr},${fy}Z`);
+ $('bt').setAttribute('y',Math.max(14,top-8));$('bt').textContent=Math.round(RH)+'%';
+ // sky
+ const d=Math.max(0,Math.min(1,.5+1.2*Math.cos(2*Math.PI*(h-12)/24)));
+ $('sky').style.background=`linear-gradient(160deg,rgb(${mix([10,18,45],[70,150,225],d)}),rgb(${mix([30,40,80],[150,200,240],d)}))`;
+ $('icon').textContent=d>.5?'☀️':'🌙';
+ $('fog').style.opacity=Math.max(0,(RH-85)/15)*.5;
+ $('tt').textContent=T.toFixed(1)+' °C · '+Math.round(RH)+'% RH';
+ $('ss').textContent='Dew point '+D.toFixed(1)+' °C · '+Math.round(P)+' hPa';
+ let s=comfort(D);
+ if(RH>=99){s=T<=0?'Frost forming':(T-D<.1&&S.cond?'Dew or fog forming':'Saturated: fog, mist or cloud');}
+ $('st').textContent=s;
+}
+$('T').oninput=e=>{onT(+e.target.value);render()};
+$('D').oninput=e=>{onD(+e.target.value);render()};
+$('R').oninput=e=>{onR(+e.target.value);render()};
+$('P').oninput=e=>{onP(+e.target.value);render()};
+$('h').oninput=e=>{onH(+e.target.value);render()};
+render();
+</script>
+</body>
+</html>
